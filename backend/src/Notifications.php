@@ -42,7 +42,7 @@ function order_email_preview_html(int $orderId, bool $customerView): string {
 function branch_notification_recipients(int $branchId, array $permissionCodes): array {
     if ($branchId < 1 || !$permissionCodes) return [];
     $marks=implode(',',array_fill(0,count($permissionCodes),'?'));
-    $sql="SELECT DISTINCT u.email FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN user_branches ub ON ub.user_id=u.id AND ub.branch_id=? LEFT JOIN user_permissions up ON up.user_id=u.id LEFT JOIN permissions p ON p.id=up.permission_id WHERE u.status='active' AND u.email IS NOT NULL AND u.email<>'' AND (r.name='Administrator' OR (ub.branch_id IS NOT NULL AND p.code IN ($marks)))";
+    $sql="SELECT DISTINCT u.email FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN user_branches ub ON ub.user_id=u.id AND ub.branch_id=? LEFT JOIN user_permissions up ON up.user_id=u.id LEFT JOIN permissions p ON p.id=up.permission_id WHERE u.status='active' AND r.name<>'Administrator' AND u.email IS NOT NULL AND u.email<>'' AND ub.branch_id IS NOT NULL AND p.code IN ($marks)";
     $q=db()->prepare($sql);$q->execute(array_merge([$branchId],$permissionCodes));
     return array_values(array_unique(array_map('strval',$q->fetchAll(PDO::FETCH_COLUMN))));
 }
@@ -80,7 +80,7 @@ function send_order_staff_notification(string $subject, string $message, ?int $o
         $sent=0;foreach($emails as $email)if(send_branded_email($email,$subject,$message,order_pdf_attachment($orderId),order_email_preview_html($orderId,false)))$sent++;
         if($sent===0)error_log('Branch order notification had no deliverable recipients: '.$subject);return $sent;
     }
-    $sql = "SELECT DISTINCT u.email FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN user_permissions up ON up.user_id=u.id LEFT JOIN permissions p ON p.id=up.permission_id WHERE u.status='active' AND u.email IS NOT NULL AND u.email<>'' AND (r.name='Administrator' OR p.code='orders.view')";
+    $sql = "SELECT DISTINCT u.email FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN user_permissions up ON up.user_id=u.id LEFT JOIN permissions p ON p.id=up.permission_id WHERE u.status='active' AND r.name<>'Administrator' AND u.email IS NOT NULL AND u.email<>'' AND p.code='orders.view'";
     $sent = 0;foreach(db()->query($sql)->fetchAll(PDO::FETCH_COLUMN) as $email)if(send_branded_email((string)$email,$subject,$message))$sent++;
     if($sent===0)error_log('Order staff notification had no deliverable recipients: '.$subject);return $sent;
 }
@@ -105,13 +105,9 @@ function order_pdf_attachment(int $orderId): array {
 }
 
 function send_admin_notification(string $subject, string $message): int {
-    $q = db()->query("SELECT u.email FROM users u JOIN roles r ON r.id=u.role_id WHERE r.name='Administrator' AND u.status='active' AND u.email IS NOT NULL AND u.email<>''");
-    $sent = 0;
-    foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $email) {
-        if (send_branded_email((string)$email, $subject, $message)) $sent++;
-    }
-    if ($sent === 0) error_log('Administrator notification was not delivered: '.$subject);
-    return $sent;
+    // Retained for legacy call sites; operational notices are delivered to assigned staff.
+    error_log('Administrator operational email suppressed: '.$subject);
+    return 0;
 }
 
 function send_sms(string $to, string $message): bool {
